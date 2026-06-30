@@ -1,0 +1,30 @@
+# Environment
+.env
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+
+# Node
+frontend/node_modules/
+frontend/dist/
+
+# Uploads (user data)
+agent/uploads/*.csv
+agent/uploads/*.xlsx
+agent/uploads/*.xls
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Codegraph
+.codegraph/
