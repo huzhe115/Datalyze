@@ -1,4 +1,4 @@
-# Finsight — 智能财务数据分析 Agent
+# Datalyze — 智能数据分析 Agent
 
 上传 Excel/CSV，AI 自动分析数据并生成可视化图表。支持自然语言对话交互，说出你想看什么，图表即时更新。
 
@@ -83,7 +83,7 @@ LLM 作为"指挥官"理解用户意图，选择合适的工具并编排调用�
 ### 1. 克隆并安装依赖
 
 ```bash
-cd agent_something
+cd Datalyze
 
 # Python 后端
 python -m venv .venv
@@ -109,7 +109,7 @@ DEEPSEEK_API_KEY=sk-xxxxxxxxxxxxxxxx
 **终端 1 — 后端（PowerShell）：**
 
 ```powershell
-cd C:\Users\X3257\Desktop\Myproject\agent_something\agent
+cd C:\Users\X3257\Desktop\Myproject\Datalyze\agent
 ..\.venv\Scripts\Activate.ps1
 uvicorn server:app --port 8000 --reload
 ```
@@ -117,7 +117,7 @@ uvicorn server:app --port 8000 --reload
 **终端 2 — 前端（PowerShell）：**
 
 ```powershell
-cd C:\Users\X3257\Desktop\Myproject\agent_something\frontend
+cd C:\Users\X3257\Desktop\Myproject\Datalyze\frontend
 npm run dev
 ```
 
@@ -183,7 +183,7 @@ npm run dev
 ## 项目结构
 
 ```
-agent_something/
+Datalyze/
 ├── agent/
 │   ├── model.py           # LangChain Agent 定义
 │   ├── tools.py           # 4 个分析工具

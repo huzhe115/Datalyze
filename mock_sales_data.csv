@@ -1,4 +1,4 @@
-date,region,product,channel,sales_count,revenue,cost,profit,margin
+﻿date,region,product,channel,sales_count,revenue,cost,profit,margin
 2024-01-07,西南,产品B,线上,203,373384.77,204860.1,168524.67,45.1
 2024-01-14,华中,产品B,线上,485,342114.52,280589.1,61525.42,18.0
 2024-01-21,华北,产品B,线上,122,122565.7,49441.83,73123.87,59.7

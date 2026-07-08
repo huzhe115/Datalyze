@@ -22,6 +22,8 @@ export default function App() {
   // 历史文件
   const [fileHistory, setFileHistory] = useState([])
   const [activeFile, setActiveFile] = useState(null)
+  const [suggestions, setSuggestions] = useState([])
+  const [summary, setSummary] = useState([])
   const chatEndRef = useRef(null)
 
   const filteredTrend = trendChart
@@ -55,11 +57,15 @@ export default function App() {
   }
 
   const applyCharts = (charts) => {
-    const group = charts?.find(c => c.chart_type === 'pie' || c.chart_type === 'bar') || null
-    const trend = charts?.find(c => c.chart_type === 'line') || null
-    setGroupChart(group)
-    setTrendChart(trend)
-    if (trend) setTrendMetric('总计')
+    if (!charts?.length) return
+    const group = charts.find(c => c.chart_type === 'pie' || c.chart_type === 'bar')
+    const trend = charts.find(c => c.chart_type === 'line')
+    // 只更新响应里有的图表类型，不把另一个清掉
+    if (group) setGroupChart(group)
+    if (trend) {
+      setTrendChart(trend)
+      setTrendMetric('总计')
+    }
   }
 
   // 保存当前文件到历史
@@ -99,6 +105,8 @@ export default function App() {
     try {
       const data = await callAPI('分析这个文件', file)
       applyCharts(data.charts)
+      setSummary(data.summary || [])
+      setSuggestions(data.suggestions || [])
       const assistantMsg = {
         id: Date.now() + 1,
         role: 'assistant',
@@ -134,6 +142,8 @@ export default function App() {
     try {
       const data = await callAPI(text, file)
       applyCharts(data.charts)
+      setSummary(data.summary || [])
+      setSuggestions(data.suggestions || [])
       const assistantMsg = {
         id: Date.now() + 1,
         role: 'assistant',
@@ -189,10 +199,13 @@ export default function App() {
           onFileAttach={handleFileAttach}
           isDragOver={isDragOver}
           loading={loading}
+          suggestions={suggestions}
+          onClearSuggestions={() => setSuggestions([])}
         />
       </main>
 
       <ConfigPanel
+        summary={summary}
         groupChart={groupChart}
         trendChart={trendChart}
         filteredTrend={filteredTrend}

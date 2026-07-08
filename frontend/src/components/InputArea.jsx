@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 
-export default function InputArea({ onSend, uploadedFile, onFileAttach, isDragOver, loading }) {
+export default function InputArea({ onSend, uploadedFile, onFileAttach, isDragOver, loading, suggestions, onClearSuggestions }) {
   const inputRef = useRef(null)
   const fileInputRef = useRef(null)
 
@@ -27,6 +27,23 @@ export default function InputArea({ onSend, uploadedFile, onFileAttach, isDragOv
           <span className="preview-name">{uploadedFile.name}</span>
           <span className="preview-size">{formatSize(uploadedFile.size)}</span>
           <button className="preview-remove" onClick={() => onFileAttach(null)}>✕</button>
+        </div>
+      )}
+
+      {suggestions.length > 0 && (
+        <div className="suggestions-row">
+          {suggestions.map((s, i) => (
+            <button
+              key={i}
+              className="suggestion-chip"
+              onClick={() => {
+                onSend(s, null)
+                onClearSuggestions?.()
+              }}
+            >
+              {s}
+            </button>
+          ))}
         </div>
       )}
 

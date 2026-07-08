@@ -62,12 +62,6 @@ async def chat(
         for msg in messages:
             msg_type = msg.__class__.__name__
 
-            if msg_type == "AIMessage" and msg.content and not hasattr(msg, "tool_calls"):
-                reply = msg.content
-            elif msg_type == "AIMessage" and msg.content:
-                if not reply:
-                    reply = msg.content
-
             if msg_type == "ToolMessage" and hasattr(msg, "content"):
                 try:
                     data = json.loads(msg.content) if isinstance(msg.content, str) else msg.content
@@ -76,13 +70,30 @@ async def chat(
                 except (json.JSONDecodeError, TypeError):
                     pass
 
+        # 取最后一条 AIMessage 作为回复（优先没有 tool_calls 的，其次有内容的）
+        for msg in reversed(messages):
+            if msg.__class__.__name__ == "AIMessage":
+                content = (msg.content or "").strip()
+                # 优先：没有 tool_calls 且有实质内容
+                if not hasattr(msg, "tool_calls") and len(content) > 5:
+                    reply = content
+                    break
+                # 其次：有内容但不是废话
+                if content and len(content) > 5 and reply == "":
+                    if "读取文件" not in content and "parse_file" not in content:
+                        reply = content
+
         if not reply:
             for msg in reversed(messages):
-                if msg.__class__.__name__ == "AIMessage" and msg.content:
-                    reply = msg.content
+                if msg.__class__.__name__ == "AIMessage" and (msg.content or "").strip():
+                    reply = (msg.content or "").strip()
                     break
     except Exception as e:
         reply = f"AI 分析出错（已用规则兜底）：{str(e)}"
+
+    # ===== 4.5 回复太短或是废话 → 从图表数据自动生成 =====
+    if len(reply) < 10 or "读取文件" in reply or "parse_file" in reply or "调用" in reply:
+        reply = _summarize_charts(charts, reply)
 
     # ===== 5. 图表裁剪 + 兜底补全 =====
     group_chart = None
@@ -104,11 +115,25 @@ async def chat(
         except Exception:
             pass  # 兜底失败就算了
 
+    # ===== 6. 确保折线图有"总计" =====
+    if trend_chart:
+        labels = [d["label"] for d in trend_chart.get("datasets", [])]
+        if "总计" not in labels and len(trend_chart.get("datasets", [])) > 1:
+            # 多线但没有总计 → 按位置求和补上
+            total_data = [round(sum(vals), 2) for vals in zip(*[d["data"] for d in trend_chart["datasets"]])]
+            trend_chart["datasets"].append({"label": "总计", "data": total_data})
+
     final_charts = [c for c in (group_chart, trend_chart) if c is not None]
+
+    # ===== 7. 生成 KPI 摘要 + 推荐问题 =====
+    summary = _compute_summary(group_chart)
+    suggestions = _generate_suggestions(resolved_path) if resolved_path else []
 
     return {
         "reply": reply,
         "charts": final_charts,
+        "summary": summary,
+        "suggestions": suggestions,
         "file_path": resolved_path or "",
     }
 
@@ -149,9 +174,11 @@ def _auto_generate_missing(file_path: str, group_chart, trend_chart) -> dict:
             data = analyze_data.invoke({"file_path": file_path, "groupby": cat, "column": num, "agg_func": "sum"})
             if "error" not in data:
                 chart_type = "pie" if len(data["groups"]) <= 6 else "bar"
+                unit = _guess_unit(num)
                 chart = generate_chart_json.invoke({
                     "data": data, "chart_type": chart_type,
                     "title": f"各{cat}{num}分布", "label_name": cat, "value_name": num,
+                    "unit": unit,
                 })
                 if "error" not in chart:
                     result["group"] = chart
@@ -166,9 +193,11 @@ def _auto_generate_missing(file_path: str, group_chart, trend_chart) -> dict:
                 "value_column": num, "groupby": cat, "freq": "ME",
             })
             if "error" not in data:
+                unit = _guess_unit(num)
                 chart = generate_chart_json.invoke({
                     "data": data, "chart_type": "line",
                     "title": f"{num}月度趋势", "label_name": "日期", "value_name": num,
+                    "unit": unit,
                 })
                 if "error" not in chart:
                     result["trend"] = chart
@@ -178,6 +207,131 @@ def _auto_generate_missing(file_path: str, group_chart, trend_chart) -> dict:
     return result
 
 
+def _compute_summary(group_chart) -> list:
+    """从分类图表提取 KPI 摘要卡片"""
+    if not group_chart:
+        return []
+    labels = group_chart.get("labels", [])
+    datasets = group_chart.get("datasets", [])
+    if not datasets or not labels:
+        return []
+    values = datasets[0].get("data", [])
+    if not values:
+        return []
+    unit = group_chart.get("unit", "")
+
+    total = round(sum(values), 2)
+    avg = round(total / len(values), 2) if values else 0
+    max_idx = values.index(max(values))
+    max_label = labels[max_idx] if max_idx < len(labels) else ""
+    max_val = values[max_idx]
+
+    cards = [
+        {"label": "合计", "value": total, "unit": unit, "highlight": True},
+        {"label": "均值", "value": avg, "unit": unit},
+        {"label": f"最高: {max_label}", "value": max_val, "unit": unit},
+    ]
+    return cards
+
+
+def _generate_suggestions(file_path: str) -> list:
+    """根据文件结构生成3个推荐问题"""
+    try:
+        from tools import parse_file
+        info = parse_file.invoke({"file_path": file_path})
+        if "error" in info:
+            return []
+        columns = info.get("columns", [])
+        cat_cols = [c for c in columns if c.get("unique_values")]
+        num_cols = [c for c in columns if "min" in c and "mean" in c]
+        date_cols = [c for c in columns if "date" in c["name"].lower() or "日期" in c["name"]]
+
+        if not cat_cols or not num_cols:
+            return []
+
+        cat = cat_cols[0]["name"]
+        num = num_cols[0]["name"]
+        suggestions = []
+
+        # 问题1: 排名
+        suggestions.append(f"{num}最高的前5个{cat}是哪些？")
+        # 问题2: 分布
+        suggestions.append(f"各{cat}的{num}占比如何？")
+        # 问题3: 趋势 or 比率
+        if date_cols and len(num_cols) > 1:
+            num2 = num_cols[1]["name"]
+            suggestions.append(f"{num}和{num2}的月度趋势对比？")
+        elif len(num_cols) > 1:
+            num2 = num_cols[1]["name"]
+            suggestions.append(f"各{cat}的{num}与{num2}比率如何？")
+        elif date_cols:
+            suggestions.append(f"{num}的月度趋势怎样？")
+        else:
+            suggestions.append(f"哪个{cat}的{num}最低？")
+
+        return suggestions[:3]
+    except Exception:
+        return []
+
+
+def _summarize_charts(charts: list, fallback: str) -> str:
+    """当 AI 回复是废话时，从图表数据拼一个摘要"""
+    if not charts:
+        return fallback or "分析完成，请查看右侧图表。"
+    parts = []
+    for c in charts:
+        ctype = c.get("chart_type", "")
+        title = c.get("title", "")
+        labels = c.get("labels", [])
+        datasets = c.get("datasets", [])
+        unit = c.get("unit", "")
+        if not datasets or not labels:
+            continue
+        values = datasets[0].get("data", [])
+        if not values:
+            continue
+        # 找最高最低
+        mx_idx = values.index(max(values))
+        mn_idx = values.index(min(values))
+        label = "趋势" if ctype == "line" else "分布"
+        parts.append(
+            f"{title or label}：{labels[mx_idx]}最高（{_fmt_chart_val(values[mx_idx])}{unit}），"
+            f"{labels[mn_idx]}最低（{_fmt_chart_val(values[mn_idx])}{unit}）"
+        )
+    if not parts:
+        return fallback or "分析完成，请查看右侧图表。"
+    return "；".join(parts) + "。"
+
+
+def _fmt_chart_val(v: float) -> str:
+    """格式化图表数值"""
+    if abs(v) >= 1e8:
+        return f"{v / 1e8:.1f}亿"
+    if abs(v) >= 1e4:
+        return f"{v / 1e4:.1f}万"
+    if v == int(v):
+        return str(int(v))
+    return f"{v:.1f}"
+
+
+def _guess_unit(col_name: str) -> str:
+    """根据列名推测单位"""
+    name = col_name.lower()
+    if "率" in name or "margin" in name or "rate" in name:
+        return "%"
+    if "面积" in name or "area" in name:
+        return "m²"
+    if "价" in name or "price" in name or "单价" in name:
+        return "元"
+    if "额" in name or "收入" in name or "revenue" in name or "成本" in name or "cost" in name or "利润" in name or "profit" in name:
+        return "元"
+    if "量" in name or "销量" in name or "订单" in name or "count" in name or "sales" in name:
+        return "辆"
+    return ""
+
+
 @app.get("/api/health")
 async def health():
     return {"status": "ok"}
+
+

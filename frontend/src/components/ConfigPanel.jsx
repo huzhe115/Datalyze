@@ -1,6 +1,7 @@
 import ReactECharts from 'echarts-for-react'
 
 export default function ConfigPanel({
+  summary,
   groupChart,
   trendChart,
   filteredTrend,
@@ -10,6 +11,21 @@ export default function ConfigPanel({
 }) {
   return (
     <aside className="config-panel">
+      {/* ===== KPI 摘要卡片 ===== */}
+      {summary && summary.length > 0 && (
+        <div className="kpi-row">
+          {summary.map((item, i) => (
+            <div key={i} className={`kpi-card${item.highlight ? ' highlight' : ''}`}>
+              <div className="kpi-label">{item.label}</div>
+              <div className="kpi-value">
+                {fmtNum(item.value)}
+                {item.unit && <span className="kpi-unit"> {item.unit}</span>}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* ===== 上半：饼图/柱状图 ===== */}
       <div className="panel-section" style={{ minHeight: '42%' }}>
         <div className="panel-header">
@@ -70,12 +86,14 @@ function EmptyHint({ text }) {
 function ChartRenderer({ chart }) {
   const isPie = chart.chart_type === 'pie'
   const dataset = chart.datasets?.[0] || {}
+  const unit = chart.unit || ''
+  const unitSuffix = unit ? ` ${unit}` : ''
 
   const option = isPie
     ? {
         tooltip: {
           trigger: 'item',
-          formatter: (p) => `${p.name}: ${fmtNum(p.value)} (${p.percent}%)`,
+          formatter: (p) => `${p.name}: ${fmtNum(p.value)}${unitSuffix} (${p.percent}%)`,
         },
         legend: { bottom: 0, textStyle: { color: '#6e6e73', fontSize: 10 } },
         series: [{
@@ -86,7 +104,7 @@ function ChartRenderer({ chart }) {
           label: {
             color: '#1d1d1f',
             fontSize: 11,
-            formatter: (p) => `${p.name}\n${fmtNum(p.value)}`,
+            formatter: (p) => `${p.name}\n${fmtNum(p.value)}${unitSuffix}`,
           },
           data: chart.labels.map((l, i) => ({ name: l, value: dataset.data[i] })),
         }],
@@ -97,7 +115,7 @@ function ChartRenderer({ chart }) {
           trigger: 'axis',
           formatter: (params) => {
             const p = Array.isArray(params) ? params[0] : params
-            return `${p.name}<br/>${p.marker || ''} <strong>${fmtNum(p.value)}</strong>`
+            return `${p.name}<br/>${p.marker || ''} <strong>${fmtNum(p.value)}${unitSuffix}</strong>`
           },
         },
         legend: { show: false },
@@ -112,7 +130,7 @@ function ChartRenderer({ chart }) {
           type: 'value',
           splitLine: { lineStyle: { color: '#f0f0f5' } },
           axisLabel: { color: '#6e6e73', fontSize: 10, formatter: fmtNum },
-          name: unitLabel(chart),
+          name: unitLabel(chart, unit),
           nameTextStyle: { color: '#aeaeb2', fontSize: 10 },
         },
         series: chart.datasets.map(ds => ({
@@ -137,13 +155,18 @@ function fmtNum(v) {
   return v.toLocaleString()
 }
 
-// 根据数值量级显示 Y 轴单位
-function unitLabel(chart) {
+// Y 轴单位：优先用图表的 unit，结合量级自动缩放
+function unitLabel(chart, unit) {
   const allValues = chart.datasets.flatMap(d => d.data)
   const max = Math.max(...allValues)
-  if (max >= 1e8) return '单位：亿'
-  if (max >= 1e4) return '单位：万'
-  return ''
+  if (!unit) {
+    if (max >= 1e8) return '单位：亿'
+    if (max >= 1e4) return '单位：万'
+    return ''
+  }
+  if (max >= 1e8) return `单位：亿${unit}`
+  if (max >= 1e4) return `单位：万${unit}`
+  return `单位：${unit}`
 }
 
 function typeLabel(t) {
